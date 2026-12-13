@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Update APK cache/updates me utarta hai; FileProvider sirf wahi
+     folder installer ko deta hai, baaki kuch nahi. -->
+<paths>
+    <cache-path
+        name="updates"
+        path="updates/" />
+</paths>
