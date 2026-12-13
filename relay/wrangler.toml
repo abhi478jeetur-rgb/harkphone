@@ -1,0 +1,34 @@
+name = "harkphone-relay"
+main = "src/index.js"
+compatibility_date = "2025-04-01"
+
+# Ek hi PhoneHub Durable Object saare phone sambhalta hai.
+[[durable_objects.bindings]]
+name = "PHONE_HUB"
+class_name = "PhoneHub"
+
+# Pehle deploy par ye migration PhoneHub class bana degi.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PhoneHub"]
+
+# File transfer ke liye R2 bucket. Bucket pehle banana hoga (Elon karega):
+#   wrangler r2 bucket create harkphone-files
+# File 8MB tukdon me seedha R2 par chadhti/utarti hai, DO beech me nahi.
+# Salah: bucket par lifecycle rule lagao (jaise 7 din me delete) taaki
+# bhooli hui file padi na rahe — helper kaam ke baad khud bhi delete karta hai.
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "harkphone-files"
+
+# ADMIN_TOKEN yahan mat likho — secret se do:
+#   wrangler secret put ADMIN_TOKEN
+# (chaaho to COMMAND_TIMEOUT_MS var se command intezaar badal sakte ho;
+#  default 30000 hai, aam taur par zarurat nahi)
+
+# workers.dev subdomain nahi hai; apna domain hi relay ka pata hai.
+routes = [
+  { pattern = "relay.talonclip.com", custom_domain = true }
+]
+
+workers_dev = false
