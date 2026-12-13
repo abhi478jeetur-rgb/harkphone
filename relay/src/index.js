@@ -23,6 +23,7 @@ const ADMIN_PATHS = new Set([
   "/routes/put",
   "/routes/delete",
   "/routes/meta",
+  "/result/piece",
 ]);
 // File transfer Worker par hi chalta hai (R2 binding FILES), DO nahi jagta.
 // /files/sign aur /files/delete sirf admin ke hain; blob/manifest/status/
@@ -41,12 +42,51 @@ const MAX_ROUTE_BYTES = 256 * 1024;
 // File transfer: 8MB tukde, parallel chadhai/utrai helper/phone karte hain.
 // Aakar seema env MAX_FILE_BYTES se badal sakti hai (default 2GB).
 const FILE_CHUNK_SIZE = 8 * 1024 * 1024;
+// Bada command-jawab: relay se helper tak ek bada HTTP jawab beech me girta
+// tha (asli naap: 1,369 B ke gunaank par toot). Helper `pieces: true` bheje
+// to 900 B se bada nateeja gzip karke DO storage me rakho (10 min), aur
+// chhota lifafa do; helper /result/piece se gine hue tukde (har ek ka
+// sha256) kheenchta hai, gira tukda hi dobara.
+const RESULT_INLINE_BYTES = 900;
+const RESULT_CHUNK = 3072;
+const RESULT_TTL_MS = 10 * 60 * 1000;
+const RESULT_PART_BYTES = 96 * 1024; // storage value seema se neeche
+const RELAY_FEATURES = ["result-pieces"];
 const DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024;
 const MAX_FILE_CHUNKS = 512; // 512 * 8MB = 4GB ki chhat
 const DEFAULT_FILE_TOKEN_TTL_S = 2 * 60 * 60; // 2 ghante
 const MAX_FILE_TOKEN_TTL_S = 24 * 60 * 60; // 24 ghante se zyada nahi
 
 // ---------- chhote helpers ----------
+
+async function gzipBytes(bytes) {
+  const reader = new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip")).getReader();
+  const parts = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    total += value.byteLength;
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.byteLength; }
+  return out;
+}
+
+async function sha256HexBytes(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function bytesToB64(bytes) {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(s);
+}
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -414,6 +454,7 @@ export class PhoneHub {
     if (path === "/routes/put") return this.handleRoutePut(body.data);
     if (path === "/routes/delete") return this.handleRouteDelete(body.data);
     if (path === "/routes/meta") return this.handleRouteMeta(body.data);
+    if (path === "/result/piece") return this.handleResultPiece(body.data);
     return errorJson(404, "not_found", "ye raasta nahi hai");
   }
 
@@ -960,11 +1001,94 @@ export class PhoneHub {
         extra,
       );
     }
+    let result = reply.result;
+    if (body.pieces === true) result = await this.maybeStoreResult(result);
     return json({
       ok: true,
       id,
       device_id: device.device_id,
-      result: reply.result,
+      result,
+    });
+  }
+
+  // ----- bada jawab: relay par rakho, helper tukdon me kheenche -----
+
+  async maybeStoreResult(result) {
+    const raw = new TextEncoder().encode(JSON.stringify(result));
+    if (raw.byteLength <= RESULT_INLINE_BYTES) return result;
+    const data = await gzipBytes(raw);
+    const id = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+    const parts = Math.max(1, Math.ceil(data.byteLength / RESULT_PART_BYTES));
+    const puts = {};
+    for (let i = 0; i < parts; i++) {
+      puts[`rbig:${id}:${i}`] = data.slice(i * RESULT_PART_BYTES, (i + 1) * RESULT_PART_BYTES);
+    }
+    puts[`rbig:${id}:meta`] = { bytes: data.byteLength, parts, at: Date.now() };
+    await this.state.storage.put(puts);
+    await this.pruneResults();
+    return {
+      _rbig: id,
+      v: 2,
+      bytes: data.byteLength,
+      raw_bytes: raw.byteLength,
+      sha256: await sha256HexBytes(data),
+      chunk: RESULT_CHUNK,
+      chunks: Math.max(1, Math.ceil(data.byteLength / RESULT_CHUNK)),
+      enc: "gzip",
+    };
+  }
+
+  async pruneResults() {
+    const metas = await this.state.storage.list({ prefix: "rbig:" });
+    const now = Date.now();
+    const drop = [];
+    for (const [key, val] of metas) {
+      if (!key.endsWith(":meta") || now - val.at < RESULT_TTL_MS) continue;
+      const id = key.split(":")[1];
+      drop.push(key);
+      for (let i = 0; i < val.parts; i++) drop.push(`rbig:${id}:${i}`);
+    }
+    if (drop.length) await this.state.storage.delete(drop.slice(0, 128));
+  }
+
+  async handleResultPiece(body) {
+    const id = typeof body.id === "string" ? body.id : "";
+    if (!/^[a-f0-9]{16}$/.test(id)) return errorJson(400, "bad_id", "id galat");
+    const meta = await this.state.storage.get(`rbig:${id}:meta`);
+    if (!meta || Date.now() - meta.at > RESULT_TTL_MS) {
+      return errorJson(404, "big_expired", "ye jawab relay par nahi raha (10 min) — command dobara padho");
+    }
+    const seq = Number(body.seq);
+    const chunks = Math.max(1, Math.ceil(meta.bytes / RESULT_CHUNK));
+    if (!Number.isInteger(seq) || seq < 0 || seq >= chunks) {
+      return errorJson(400, "bad_seq", `tukda ${body.seq} nahi hai (kul ${chunks})`);
+    }
+    const sub = Number.isInteger(body.sub) && body.sub > 0 ? body.sub : 0;
+    let start = seq * RESULT_CHUNK + sub;
+    let end = Math.min((seq + 1) * RESULT_CHUNK, meta.bytes);
+    if (Number.isInteger(body.len) && body.len > 0) end = Math.min(end, start + body.len);
+    if (start >= end) return errorJson(400, "bad_sub", "sub/len galat");
+    const out = new Uint8Array(end - start);
+    let filled = 0;
+    while (start < end) {
+      const pi = Math.floor(start / RESULT_PART_BYTES);
+      const part = await this.state.storage.get(`rbig:${id}:${pi}`);
+      if (!part) return errorJson(404, "big_expired", "tukda gayab");
+      const bytes = part instanceof Uint8Array ? part : new Uint8Array(part);
+      const from = start - pi * RESULT_PART_BYTES;
+      const take = Math.min(bytes.byteLength - from, end - start);
+      out.set(bytes.subarray(from, from + take), filled);
+      filled += take;
+      start += take;
+    }
+    return json({
+      ok: true,
+      id,
+      seq,
+      offset: seq * RESULT_CHUNK + sub,
+      len: out.byteLength,
+      sha256: await sha256HexBytes(out),
+      b64: bytesToB64(out),
     });
   }
 
@@ -1585,7 +1709,7 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     if (path === "/" || path === "/health") {
-      return json({ ok: true, service: "harkphone-relay" });
+      return json({ ok: true, service: "harkphone-relay", features: RELAY_FEATURES });
     }
 
     // File transfer Worker par hi: R2 seedha, DO beech me nahi.

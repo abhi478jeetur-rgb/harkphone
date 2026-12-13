@@ -178,9 +178,15 @@ class FakeStorage {
     return v === undefined ? undefined : structuredClone(v);
   }
   async put(key, value) {
+    // Asli DO storage jaisa: put(key, value) ya put({key: value, ...}).
+    if (typeof key === "object") {
+      for (const [k, v] of Object.entries(key)) this.map.set(k, structuredClone(v));
+      return;
+    }
     this.map.set(key, structuredClone(value));
   }
   async delete(key) {
+    if (Array.isArray(key)) return key.filter((k) => this.map.delete(k)).length;
     return this.map.delete(key);
   }
   async list({ prefix = "" } = {}) {
@@ -762,4 +768,46 @@ test("file token: chhedchhaad, purana token, dusri file ka token — sab mana", 
   });
   assert.equal(unavailable.status, 500);
   assert.equal(unavailable.data.code, "files_not_configured");
+});
+
+test("bada jawab relay par: lifafa + gine hue tukde (sha256) se poora wapas", async () => {
+  const { env } = makeRelay();
+  const phone = await pairAndClaim(env);
+  const { randomBytes } = await import("node:crypto");
+  const big = { base64: randomBytes(62000).toString("base64") };
+  const commandPromise = admin(env, "POST", "/command", { name: "pixel", cmd: "screenshot", args: {}, pieces: true });
+  const sent = await phone.next();
+  phone.sendJson({ id: sent.id, ok: true, result: big });
+  const command = await commandPromise;
+  assert.equal(command.status, 200);
+  const env2 = command.data.result;
+  assert.ok(env2._rbig && env2.v === 2, "lifafa aana chahiye");
+  assert.ok(JSON.stringify(command.data).length < 600, "lifafa chhota");
+  const { createHash } = await import("node:crypto");
+  const { gunzipSync } = await import("node:zlib");
+  const parts = [];
+  for (let seq = 0; seq < env2.chunks; seq++) {
+    const p = await admin(env, "POST", "/result/piece", { id: env2._rbig, seq });
+    assert.equal(p.status, 200);
+    const bytes = Buffer.from(p.data.b64, "base64");
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), p.data.sha256);
+    assert.equal(p.data.offset, seq * env2.chunk);
+    parts.push(bytes);
+  }
+  // Gira tukda chhote hisson me (har jawab < 1,369 B).
+  const sub = await admin(env, "POST", "/result/piece", { id: env2._rbig, seq: 1, sub: 768, len: 768 });
+  assert.equal(sub.status, 200, JSON.stringify(sub.data));
+  assert.ok(JSON.stringify(sub.data).length < 1369);
+  assert.deepEqual(Buffer.from(sub.data.b64, "base64"), parts[1].subarray(768, 1536));
+  const all = Buffer.concat(parts);
+  assert.equal(createHash("sha256").update(all).digest("hex"), env2.sha256);
+  assert.deepEqual(JSON.parse(gunzipSync(all).toString()), big);
+  // Chhota jawab waisa hi, bina lifafe; pieces na maange to purana bartav.
+  const small = admin(env, "POST", "/command", { name: "pixel", cmd: "status", args: {}, pieces: true });
+  const s2 = await phone.next();
+  phone.sendJson({ id: s2.id, ok: true, result: { ok: 1 } });
+  assert.deepEqual((await small).data.result, { ok: 1 });
+  const missing = await admin(env, "POST", "/result/piece", { id: "0123456789abcdef", seq: 0 });
+  assert.equal(missing.status, 404);
+  assert.equal(missing.data.code, "big_expired");
 });
