@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HarkPhone</string>
+    <string name="accessibility_label">HarkPhone</string>
+    <string name="accessibility_description">HarkPhone ko screen padhne, tap/type/scroll karne aur screenshot lene deta hai, taaki aapka apna sahayak phone chala sake. Banking aur password apps par ye hamesha mana karta hai.</string>
+    <string name="notification_listener_label">HarkPhone</string>
+</resources>
