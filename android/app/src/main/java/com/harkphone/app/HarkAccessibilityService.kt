@@ -15,7 +15,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
 import android.view.Display
-import android.view.accessibility.AccessibilityAction
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -1087,15 +1086,15 @@ class HarkAccessibilityService : AccessibilityService() {
         }
         val actions = when (dir) {
             "down" -> listOf(
-                AccessibilityAction.ACTION_SCROLL_DOWN.id,
+                AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id,
                 AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
             )
             "up" -> listOf(
-                AccessibilityAction.ACTION_SCROLL_UP.id,
+                AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.id,
                 AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
             )
-            "left" -> listOf(AccessibilityAction.ACTION_SCROLL_LEFT.id)
-            else -> listOf(AccessibilityAction.ACTION_SCROLL_RIGHT.id)
+            "left" -> listOf(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT.id)
+            else -> listOf(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT.id)
         }
         val scrollable = findScrollable(actions)
         if (scrollable != null) {
