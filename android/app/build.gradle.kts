@@ -17,8 +17,11 @@ android {
         applicationId = "com.harkphone.app"
         minSdk = 29 // Android 10
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        // versionName GitHub release tag se milta-julta rakho (tag v0.2.0
+        // = versionName 0.2.0) — app ka update button isi tulna se
+        // tay karta hai ki naya version hai ya nahi.
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     signingConfigs {
