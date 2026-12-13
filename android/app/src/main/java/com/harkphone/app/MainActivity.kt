@@ -39,6 +39,9 @@ class MainActivity : Activity() {
     private lateinit var healthText: TextView
     private lateinit var batteryButton: Button
     private lateinit var mediaButton: Button
+    private lateinit var updateButton: Button
+    private lateinit var updateText: TextView
+    private var updateChalRaha = false
 
     private val listener: () -> Unit = { refresh() }
 
@@ -151,6 +154,26 @@ class MainActivity : Activity() {
         }
         root.addView(mediaButton)
 
+        // Update: GitHub release se taaza version, ek button me.
+        root.addView(TextView(this).apply {
+            text = "Update"
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            setPadding(0, 48, 0, 8)
+        })
+        updateText = TextView(this).apply {
+            text = "Abhi ka version: ${UpdateChecker.currentVersion(this@MainActivity)}"
+            textSize = 15f
+            setTextColor(Color.parseColor("#CCCCCC"))
+            setPadding(0, 0, 0, 16)
+        }
+        root.addView(updateText)
+        updateButton = Button(this).apply {
+            text = "Update check karo"
+            setOnClickListener { updateCheckKaro() }
+        }
+        root.addView(updateButton)
+
         root.addView(TextView(this).apply {
             text = "Banking, payment aur password-manager app par Elon ka haath band rahega. " +
                 "Pause dabate hi sab command ruk jayenge."
@@ -222,6 +245,87 @@ class MainActivity : Activity() {
             append(if (mediaOk) "✓" else "✗").append(" Photo/video padhna (file transfer)\n")
             append("Salah: ").append(brandSalah())
         }
+    }
+
+    /**
+     * Update button: pehle GitHub release dekho; naya ho to APK download
+     * karke installer kholo. Install ki ijazat na ho to pehle wahi
+     * settings page khulega — ijazat dekar wapas aao, button phir dabao.
+     */
+    private fun updateCheckKaro() {
+        if (updateChalRaha) return
+        updateChalRaha = true
+        updateButton.isEnabled = false
+        updateText.text = "Update dekha ja raha hai…"
+        Thread {
+            val result = UpdateChecker.check(this)
+            runOnUiThread {
+                when (result) {
+                    is UpdateChecker.CheckResult.UpToDate -> {
+                        updateText.text =
+                            "Sabse naya version hai (${result.current}). Update ki zaroorat nahi."
+                        updateKhatm()
+                    }
+                    is UpdateChecker.CheckResult.Failed -> {
+                        updateText.text = result.message
+                        updateKhatm()
+                    }
+                    is UpdateChecker.CheckResult.UpdateAvailable -> {
+                        updateText.text =
+                            "Naya version ${result.release.version} mila " +
+                                "(abhi ${result.current} hai). Download ho raha hai…"
+                        updateDownloadKaro(result.release)
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun updateDownloadKaro(release: UpdateChecker.ReleaseInfo) {
+        Thread {
+            val apk = UpdateChecker.downloadApk(this, release.apkUrl) { percent ->
+                runOnUiThread {
+                    updateText.text = if (percent >= 0) {
+                        "Naya version ${release.version} download ho raha hai… $percent%"
+                    } else {
+                        "Naya version ${release.version} download ho raha hai…"
+                    }
+                }
+            }
+            runOnUiThread {
+                when {
+                    apk == null -> {
+                        updateText.text =
+                            "APK download nahi hua. Internet dekho, phir koshish karo."
+                        updateKhatm()
+                    }
+                    !UpdateChecker.canInstall(this) -> {
+                        updateText.text =
+                            "APK taiyaar hai. Pehle is app ko install ki ijazat do — " +
+                                "settings khul rahi hai, ON karke wapas aao aur " +
+                                "'Update check karo' phir dabao."
+                        UpdateChecker.openInstallPermissionSettings(this)
+                        updateKhatm()
+                    }
+                    UpdateChecker.openInstaller(this, apk) -> {
+                        updateText.text =
+                            "Installer khul gaya hai — wahan Update/Install dabao. " +
+                                "Update ke baad jodi waisi hi rahegi."
+                        updateKhatm()
+                    }
+                    else -> {
+                        updateText.text =
+                            "Installer nahi khula. GitHub release se APK haath se laga lo."
+                        updateKhatm()
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun updateKhatm() {
+        updateChalRaha = false
+        updateButton.isEnabled = true
     }
 
     private fun mediaPermissionMaango() {
