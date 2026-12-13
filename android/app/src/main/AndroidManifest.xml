@@ -13,6 +13,10 @@
     <!-- Battery optimization se chhoot maangne ke liye (Setup Health button) -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- App ke andar update: naya APK download karke installer kholna.
+         Ijazat user ko settings se ON karni padti hai (pehli baar). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Phone restart ke baad service khud chalu ho -->
 
     <!-- list_apps / open_app (naam se) ke liye: ye apna sideload app hai,
@@ -46,6 +50,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Update APK installer ko dene ke liye (sirf cache/updates) -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <!-- Screen padhna / tap / type / scroll / screenshot -->
         <service
