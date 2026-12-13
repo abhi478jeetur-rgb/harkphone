@@ -19,8 +19,28 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.7" }
+      # Apni keystore: GitHub secrets me KEYSTORE_BASE64 (keystore file ka
+      # base64), KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD rakho to har
+      # build ek hi key se sign hoga aur app ka update button kaam karega.
+      # Secrets na hon to debug key se sign hoga (APK lagega, par update
+      # purane app par nahi chadhega — Android mana kar dega).
+      - name: Keystore taiyaar karo (secrets hon to)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/harkphone.keystore"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/harkphone.keystore" >> "$GITHUB_ENV"
+            echo "Apni keystore se sign hoga."
+          else
+            echo "Keystore secret nahi hai — debug key se sign hoga."
+          fi
       - name: Build release APK
         working-directory: android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease --stacktrace
       - uses: actions/upload-artifact@v4
         with:
