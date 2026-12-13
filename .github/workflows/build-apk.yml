@@ -2,7 +2,10 @@ name: Build HarkPhone APK
 on:
   workflow_dispatch:
   push:
-    paths: ["android/**", ".github/workflows/build-apk.yml"]
+    branches: ["main"]
+    tags: ["v*"]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -23,3 +26,13 @@ jobs:
         with:
           name: harkphone-apk
           path: android/app/build/outputs/apk/release/*.apk
+      - name: APK ka naam saaf karo
+        if: startsWith(github.ref, 'refs/tags/')
+        run: cp android/app/build/outputs/apk/release/*.apk HarkPhone.apk
+      - name: Release me APK daalo
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: HarkPhone.apk
+          body: |
+            HarkPhone — apna phone-control app. APK download karke install karo (unknown app allow karna hoga).
