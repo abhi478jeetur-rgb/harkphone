@@ -352,3 +352,26 @@ hibernation के बाद attachment से हालत लौटना, DO 
 asli pair/hello/command, media permission, Downloads me utrai + gallery
 scan, aur route replay asal app par। Kotlin yahan compile nahi hota —
 APK CI (GitHub Actions) se banega, wahi pehli asal compile jaanch hai।
+
+## App update (button) aur signing
+
+App me Setup Health ke neeche **Update check karo** button hai: GitHub
+releases (`releases/latest`) se taaza tag dekhta hai, `versionName` se
+tulna karta hai (tag `v0.2.0` = versionName `0.2.0` rakho), naya ho to
+release ka APK `cache/updates/` me download karke FileProvider se
+Android installer kholta hai (`REQUEST_INSTALL_PACKAGES`; pehli baar
+user ko settings se ijazat ON karni padti hai, app wahi page khol deta
+hai). Naya na ho to "sabse naya version hai" saaf bolta hai.
+
+**Signing ki seema:** update tabhi lagega jab naye APK ki signing key
+lage hue app wali hi ho. Workflow ab GitHub secrets se apni keystore
+leta hai — `KEYSTORE_BASE64` (keystore file ka base64),
+`KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` rakho to har build ek
+hi key se sign hoga. Secrets na hon to debug key se sign hoga: APK
+lagega, par update purane app par nahi chadhega (purana hata kar naya
+lagana padega, jodi dobara hogi). Keystore ek baar bana kar surakshit
+rakho; kho gayi to update ka raasta band.
+
+Dusre AI agent / dost ke setup ke liye repo me `SKILL.md` hai — repo
+link dete hi agent poora setup kar dega (apna relay, apna APK, jodi,
+parakh).
