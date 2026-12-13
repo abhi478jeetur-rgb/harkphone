@@ -112,6 +112,8 @@ object CommandHandler {
             .put("current_app_label", DeviceInfo.appLabel(ctx, current))
             .put("current_app_version", DeviceInfo.appVersion(ctx, current))
             .put("accessibility_on", HarkAccessibilityService.instance != null)
+            .put("floating_button_on", DeviceStore.isFloatingEnabled(ctx))
+            .put("app_version", UpdateChecker.currentVersion(ctx))
             .put("notifications_on", HarkNotificationListener.instance != null)
             .put("media_images_on", FileTransfer.hasMediaPermission(ctx, "image"))
             .put("media_videos_on", FileTransfer.hasMediaPermission(ctx, "video"))

@@ -102,6 +102,8 @@ object RelayClient {
         state = naya
         if (error != null) lastError = error
         notifyListeners()
+        // Floating button ka rang (juda/offline) turant taaza ho.
+        HarkAccessibilityService.instance?.refreshOverlayState()
     }
 
     fun urlTaiyaar(): Boolean = !Config.RELAY_URL.contains("REPLACE-ME")
@@ -363,6 +365,10 @@ object RelayClient {
 
         commandExecutor.execute {
             val jawab = JSONObject().put("id", id)
+            // Neela glow kinara: command chalte samay on, khatm ke
+            // ~1.5 second baad off. Pause me kaam hota hi nahi, glow nahi.
+            val glowOn = !DeviceStore.isPaused(context)
+            if (glowOn) HarkAccessibilityService.instance?.commandStarted()
             try {
                 val result = CommandHandler.execute(context, cmd, args)
                 jawab.put("ok", true).put("result", result)
@@ -374,6 +380,7 @@ object RelayClient {
                 jawab.put("ok", false)
                     .put("error", "Andar ki galti: ${e.message ?: e.javaClass.simpleName}")
             }
+            if (glowOn) HarkAccessibilityService.instance?.commandFinished()
             ws.send(jawab.toString())
         }
     }

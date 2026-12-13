@@ -20,8 +20,8 @@ android {
         // versionName GitHub release tag se milta-julta rakho (tag v0.2.0
         // = versionName 0.2.0) — app ka update button isi tulna se
         // tay karta hai ki naya version hai ya nahi.
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.3.0"
     }
 
     signingConfigs {
@@ -37,8 +37,11 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // Halka APK: R8 code chhota + bekaar resource hatao.
+            // Manifest ke component (activity/service) R8 khud rakhta hai;
+            // koi reflection/serialization nahi hai jo toot sake.
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {

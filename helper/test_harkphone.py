@@ -117,6 +117,52 @@ class RouteStepTest(unittest.TestCase):
         self.assertFalse(ok)
 
 
+class ReadOnlyRetryTest(unittest.TestCase):
+    """Padhne wale command dobara koshish karein; badlaav wale kabhi nahi."""
+
+    def setUp(self):
+        self.old_once = hp._send_command_once
+        self.old_sleep = hp.time.sleep
+        hp.time.sleep = lambda _s: None
+        self.calls = []
+
+    def tearDown(self):
+        hp._send_command_once = self.old_once
+        hp.time.sleep = self.old_sleep
+
+    def test_screen_retry_se_safal(self):
+        def flaky(device, cmd, args, timeout_ms=None):
+            self.calls.append(cmd)
+            if len(self.calls) < 3:
+                raise hp.RelayTransientError("timeout")
+            return {"lines": []}
+        hp._send_command_once = flaky
+        result = hp._send_command_raw("Pixel", "screen", {})
+        self.assertEqual(result, {"lines": []})
+        self.assertEqual(len(self.calls), 3)
+
+    def test_tap_kabhi_dobara_nahi(self):
+        def always_fail(device, cmd, args, timeout_ms=None):
+            self.calls.append(cmd)
+            raise hp.RelayTransientError("timeout")
+        hp._send_command_once = always_fail
+        with self.assertRaises(SystemExit):
+            hp._send_command_raw("Pixel", "tap", {"ref": "@e1"})
+        self.assertEqual(len(self.calls), 1)
+
+    def test_screenshot_retry_aur_status_retry(self):
+        for cmd in ("screenshot", "status"):
+            self.calls = []
+            def flaky(device, c, args, timeout_ms=None):
+                self.calls.append(c)
+                if len(self.calls) == 1:
+                    raise hp.RelayTransientError("502")
+                return {"ok": True}
+            hp._send_command_once = flaky
+            hp._send_command_raw("Pixel", cmd, {})
+            self.assertEqual(len(self.calls), 2, cmd)
+
+
 class RecordingHookTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

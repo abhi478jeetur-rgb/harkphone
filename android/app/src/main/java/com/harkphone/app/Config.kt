@@ -21,6 +21,13 @@ object Config {
     /** Screenshot ki chaudi isse zyada nahi (args.max_width se badal sakta hai). */
     const val SCREENSHOT_MAX_WIDTH = 768
 
-    /** Screenshot WebP quality (args.quality se badal sakta hai). */
-    const val SCREENSHOT_QUALITY = 80
+    /** Screenshot WebP quality (args.quality se badal sakta hai, adhiktam 80). */
+    const val SCREENSHOT_QUALITY = 60
+
+    /**
+     * Screenshot jawab ka adhiktam aakar (bytes). Isse bhari nikle to
+     * quality/chaudi ghata kar dobara banta hai — base64 jawab relay se
+     * poora pahunche, beech me na kate.
+     */
+    const val SCREENSHOT_MAX_BYTES = 380_000
 }

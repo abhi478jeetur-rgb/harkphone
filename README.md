@@ -128,7 +128,7 @@ Helper के सुविधा-command ये `cmd`/`args` बनाते ह
 | `type <device> <text>` | `type` | `{text}` | कोई भी JSON |
 | `notifications <device>` | `notifications` | `{}` | notification सूची (हर एक का id समेत) |
 | `reply <device> <notif-id> <text>` | `reply` | `{notification_id, id, key, text}` (अंक हो तो `index` भी) | कोई भी JSON |
-| `screenshot <device> <outfile>` | `screenshot` | `{}` | `{base64: "...", format: "webp", width, height, screen_width, screen_height, scale_x, scale_y}` |
+| `screenshot <device> <outfile>` | `screenshot` | `{max_width:768, quality:60, format:"webp"}` | `{base64: "...", format: "webp", width, height, screen_width, screen_height, scale_x, scale_y}` |
 | `media <device>` | `media_list` | `{limit, type}` | `{count, items:[{id,kind,name,size,date_added,mime_type}], permission}` |
 | `file-info <device> <src>` | `file_info` | `{media_id, media_kind?}` ya `{path}` | `{filename, size, content_type}` |
 | `send-file` (andar) | `file_download` | `{key, filename, size, manifest_url, url_template}` | `{job_id, state}` |
@@ -204,7 +204,10 @@ jawab me nahi aate (phone par ref ke saath yaad rehte hain;
   `wait_for` timeout ho to batch wahi rukta hai (`ok:false`, `stopped_at`).
   Lambe batch/wait ke liye relay `/command` me `timeout_ms` (1s–120s) de
   sakte ho; helper ye khud hisaab karke bhejta hai.
-- `screenshot` default WebP quality 80, ~768px chauda, sirf maangne par.
+- `screenshot` default WebP quality 60, 768px chauda, sirf maangne par.
+  Aakar bandha hai (380KB): bhari nikle to quality/chaudi ghata kar
+  dobara banta hai, taaki base64 jawab relay se poora pahunche.
+  Glow/floating button tasveer me nahi aate (pal bhar chhup jate hain).
   Jawab me coordinate contract hai: `width/height` (tasveer),
   `screen_width/screen_height` (asal), `scale_x/scale_y` —
   `tap_x = image_x * scale_x`. Base64 hi hai (binary frame baaki hai).
@@ -352,6 +355,35 @@ hibernation के बाद attachment से हालत लौटना, DO 
 asli pair/hello/command, media permission, Downloads me utrai + gallery
 scan, aur route replay asal app par। Kotlin yahan compile nahi hota —
 APK CI (GitHub Actions) se banega, wahi pehli asal compile jaanch hai।
+
+## v0.3.0 — screen par nishan, floating button, nayi pehchan
+
+- **Neela glow kinara:** agent command chala raha ho to screen ke
+  chaaron kinaare halki neeli roshni (dheemi pulse, touch-through),
+  khatm ke ~1.5 second baad band. Sirf kaam ke samay — battery halki.
+- **Floating button:** gol button screen par tairta hai, ghaseet kar
+  jagah badlo (yaad rehti hai). Rang = haalat (juda neela / kaam
+  chamakta neela / Pause amber / offline grey). Tap = Pause on/off
+  turant, lamba dabaye = app khule. App me toggle (default ON).
+  Teeno nishan Accessibility overlay
+  (`TYPE_ACCESSIBILITY_OVERLAY`) se bante hain — alag "draw over
+  apps" permission nahi chahiye.
+- **Tap nishaan:** jahan agent tap kare wahan kuch pal gol ripple.
+- **Copy button:** jodi-code ke paas, ek tap me code copy.
+- **Setup Guide:** app ke andar kadam-dar-kadam checklist, permission
+  ki haalat ke saath. Poora setup guide doston ke agent ke liye
+  `SKILL.md` me hai.
+- **Pakka jawab:** helper padhne wale command (`screen`/`status`/
+  `screenshot`) asthaayi adchan par 3 baar tak dobara koshish karta
+  hai; tap/type/send kabhi dobara nahi bheje jate.
+- **UI/UX:** gehra kaala canvas + ek neela accent (`#3B82F6`), gol
+  kone wale card, saaf typography — main screen, floating button aur
+  glow ek hi pehchan me. Update load par skeleton patti.
+- **Halka app:** koi asset/font download nahi, glow pulse alpha se
+  (dobara draw nahi), release APK R8 minify + resource shrink se chhota.
+- **Background screen** (agent peeche kaam kare, user YouTube chalaye)
+  bina Shizuku/root ke poora sambhav nahi hai — research, design aur
+  seema `VIRTUAL-DISPLAY.md` me hai; agle version ka raasta wahi hai.
 
 ## App update (button) aur signing
 

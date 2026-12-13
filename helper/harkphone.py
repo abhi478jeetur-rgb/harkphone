@@ -58,10 +58,16 @@ settled flag + screen diff aata hai. Batch steps jaise:
 
 <device> phone ka naam ya device_id, dono chalega.
 Sirf Python stdlib istemal hota hai.
+
+Pakka jawab: padhne wale command (screen/status/screenshot) asthaayi
+adchan (network/timeout) par ruk-ruk kar 3 baar tak dobara koshish karte
+hain. Tap/type/send jaise badlaav wale command kabhi dobara nahi bheje
+jate — dohraane par nuksaan ho sakta hai.
 """
 
 import base64
 import hashlib
+import http.client
 import json
 import mimetypes
 import os
@@ -100,10 +106,18 @@ def config():
     return relay, token
 
 
-def request(method, path, body=None, timeout_s=45):
+class RelayTransientError(Exception):
+    """Relay tak pahunchne me asthaayi adchan (network/timeout/502-504).
+
+    Sirf padhne wale command (screen/status/screenshot) is par dobara
+    koshish karte hain; tap/type/send jaise command kabhi dobara nahi
+    bheje jate — dohraane par nuksaan ho sakta hai (do baar Send!)."""
+
+
+def request(method, path, body=None, timeout_s=45, raise_transient=False):
     relay, token = config()
     data = None
-    headers = {"Authorization": f"Bearer {token}"}
+    headers = {"Authorization": f"Bearer {token}", "User-Agent": "HarkPhoneHelper/1.0"}
     if body is not None:
         data = json.dumps(body).encode("utf-8")
         headers["Content-Type"] = "application/json"
@@ -121,8 +135,12 @@ def request(method, path, body=None, timeout_s=45):
         except json.JSONDecodeError:
             return e.code, {"ok": False, "error": raw or e.reason}
     except urllib.error.URLError as e:
+        if raise_transient:
+            raise RelayTransientError(f"relay tak nahi pahunche: {e.reason}")
         fail(f"relay tak nahi pahunche ({relay}): {e.reason}")
-    except TimeoutError:
+    except (TimeoutError, ConnectionError, http.client.HTTPException, OSError) as e:
+        if raise_transient:
+            raise RelayTransientError(f"relay ne samay par jawab nahi diya ({e})")
         fail("relay ne samay par jawab nahi diya")
 
 
@@ -141,15 +159,54 @@ def print_json(value):
     print(json.dumps(value, ensure_ascii=False, indent=2))
 
 
-def _send_command_raw(device, cmd, args, timeout_ms=None):
+# Sirf ye padhne wale command dobara bheje ja sakte hain — inke dohraane
+# se phone par kuch badalta nahi. Baaki sab (tap/type/scroll/back/home/
+# open_app/reply/batch/file_*) ek hi baar bheje jate hain.
+READ_ONLY_CMDS = {"screen", "status", "screenshot"}
+READ_ONLY_ATTEMPTS = 3
+
+
+def _send_command_once(device, cmd, args, timeout_ms=None):
+    """Ek koshish. Asthaayi adchan par RelayTransientError, asal galti par fail."""
     body = {"device": device, "cmd": cmd, "args": args}
     timeout_s = 45
     if timeout_ms:
         body["timeout_ms"] = int(timeout_ms)
         timeout_s = int(timeout_ms) / 1000 + 15
-    status, data = request("POST", "/command", body, timeout_s=timeout_s)
+    status, data = request("POST", "/command", body, timeout_s=timeout_s,
+                           raise_transient=True)
+    if not data.get("ok"):
+        code = str(data.get("code") or "")
+        # 502/503/504 aur command_timeout asthaayi hain; phone_offline par
+        # bhi padhne wala command thodi der me phir parkha ja sakta hai.
+        # Pause/accessibility jaisi asal galti dobara bhejne se nahi sudhregi.
+        if status in (502, 503, 504) or code in ("command_timeout", "phone_offline"):
+            raise RelayTransientError(
+                data.get("error") or f"relay ne HTTP {status} diya"
+            )
     ensure_ok(status, data)
     return data.get("result")
+
+
+def _send_command_raw(device, cmd, args, timeout_ms=None):
+    """Command bhejo. Padhne wale command par asthaayi adchan aaye to
+    ruk-ruk kar kul 3 koshish; baaki command ek hi baar (kabhi dobara nahi)."""
+    attempts = READ_ONLY_ATTEMPTS if cmd in READ_ONLY_CMDS else 1
+    last_error = None
+    for attempt in range(attempts):
+        try:
+            return _send_command_once(device, cmd, args, timeout_ms)
+        except RelayTransientError as e:
+            last_error = e
+            if attempt + 1 < attempts:
+                rukna = 1.0 * (attempt + 1)
+                print(
+                    f"[retry] {cmd} ki koshish {attempt + 1} fail ({e}); "
+                    f"{rukna:.0f}s ruk kar dobara…",
+                    file=sys.stderr,
+                )
+                time.sleep(rukna)
+    fail(f"{cmd} nahi ho paya ({attempts} koshish): {last_error}")
 
 
 def send_command(device, cmd, args, timeout_ms=None, record=True):
@@ -384,7 +441,11 @@ def cmd_reply(args):
 
 def cmd_screenshot(args):
     need(args, 2, "screenshot <device> <outfile>")
-    result = send_command(args[0], "screenshot", {})
+    # Halka screenshot: 768px chauda, WebP quality 60 — jawab poora pahunche.
+    result = send_command(
+        args[0], "screenshot",
+        {"max_width": 768, "quality": 60, "format": "webp"},
+    )
     encoded = None
     if isinstance(result, dict):
         for key in ("base64", "image_base64", "screenshot_base64", "data"):

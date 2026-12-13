@@ -3,11 +3,11 @@
     <!-- AppCompat nahi hai (dependency sirf AndroidX core + OkHttp),
          isliye platform Material theme. UI MainActivity me code se banti hai. -->
     <style name="Theme.HarkPhone" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#000000</item>
-        <item name="android:statusBarColor">#000000</item>
-        <item name="android:navigationBarColor">#000000</item>
-        <item name="android:colorAccent">#CCFF00</item>
-        <item name="android:textColorPrimary">#FFFFFF</item>
-        <item name="android:textColorSecondary">#8A8A8A</item>
+        <item name="android:windowBackground">#06080F</item>
+        <item name="android:statusBarColor">#06080F</item>
+        <item name="android:navigationBarColor">#06080F</item>
+        <item name="android:colorAccent">#3B82F6</item>
+        <item name="android:textColorPrimary">#F2F5FA</item>
+        <item name="android:textColorSecondary">#93A0B4</item>
     </style>
 </resources>

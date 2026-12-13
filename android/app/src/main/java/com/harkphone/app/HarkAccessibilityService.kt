@@ -129,9 +129,22 @@ class HarkAccessibilityService : AccessibilityService() {
     @Volatile
     private var prevSnapshot: Snapshot? = null
 
+    /** Glow kinara + floating button + tap nishaan (OverlayController). */
+    private var overlay: OverlayController? = null
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        overlay = OverlayController(this).also { it.start() }
+    }
+
+    fun commandStarted() = overlay?.commandStarted()
+    fun commandFinished() = overlay?.commandFinished()
+    fun refreshOverlayState() = overlay?.refreshState()
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        overlay?.onConfigurationChanged()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -147,11 +160,15 @@ class HarkAccessibilityService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        overlay?.destroy()
+        overlay = null
         if (instance === this) instance = null
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        overlay?.destroy()
+        overlay = null
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -787,6 +804,10 @@ class HarkAccessibilityService : AccessibilityService() {
             if (!gestureTap(cx, cy)) throw CommandException("Tap nahi ho paya: ${target.line}")
             via = "gesture"
         }
+        overlay?.showTapMarker(
+            (target.bounds.left + target.bounds.right) / 2,
+            (target.bounds.top + target.bounds.bottom) / 2
+        )
         return JSONObject()
             .put("tapped", true)
             .put("ref", target.ref)
@@ -900,6 +921,7 @@ class HarkAccessibilityService : AccessibilityService() {
             }
         }
         if (!gestureTap(x, y)) throw CommandException("Tap nahi ho paya.")
+        overlay?.showTapMarker(x, y)
         return JSONObject().put("tapped", true).put("x", x).put("y", y).put("via", "gesture")
     }
 
@@ -1267,7 +1289,7 @@ class HarkAccessibilityService : AccessibilityService() {
     // ------------------------------------------------------------- screenshot
 
     /**
-     * Android 11+ accessibility screenshot. Default WebP quality 80,
+     * Android 11+ accessibility screenshot. Default WebP quality 60,
      * ~768px chauda, base64 roop me. Jawab me coordinate contract hai:
      * tasveer ka aakar + asal screen aakar + scale, taaki tasveer par
      * chuna bindu tap ke nirdeshank me sahi badle
@@ -1285,7 +1307,11 @@ class HarkAccessibilityService : AccessibilityService() {
         var result: JSONObject? = null
         var error: String? = null
 
-        takeScreenshot(
+        // Glow/floating button tasveer me na aaye: pal bhar chhupao,
+        // ek-do frame ruk kar screenshot lo, phir wapas dikhao.
+        overlay?.setScreenshotHidden(true)
+        Handler(Looper.getMainLooper()).postDelayed({
+            takeScreenshot(
             Display.DEFAULT_DISPLAY,
             mainExecutor,
             object : TakeScreenshotCallback {
@@ -1314,9 +1340,12 @@ class HarkAccessibilityService : AccessibilityService() {
                     latch.countDown()
                 }
             }
-        )
+            )
+        }, 70L)
 
-        if (!latch.await(10, TimeUnit.SECONDS)) {
+        val samayPar = latch.await(10, TimeUnit.SECONDS)
+        overlay?.setScreenshotHidden(false)
+        if (!samayPar) {
             throw CommandException("Screenshot me der ho gayi (10 second).")
         }
         result?.let { return it }
@@ -1330,7 +1359,9 @@ class HarkAccessibilityService : AccessibilityService() {
         quality: Int,
         formatArg: String
     ): JSONObject {
-        val targetWidth = if (maxWidth in 160..2048) maxWidth else Config.SCREENSHOT_MAX_WIDTH
+        // Chaudi hamesha 768px tak — jawab halka aur poora pahunche.
+        val targetWidth = (if (maxWidth in 160..2048) maxWidth else Config.SCREENSHOT_MAX_WIDTH)
+            .coerceAtMost(Config.SCREENSHOT_MAX_WIDTH)
         val scaled = if (bitmap.width > targetWidth) {
             val targetHeight =
                 (bitmap.height.toLong() * targetWidth / bitmap.width).toInt().coerceAtLeast(1)
@@ -1338,7 +1369,7 @@ class HarkAccessibilityService : AccessibilityService() {
         } else {
             bitmap
         }
-        val q = if (quality in 10..95) quality else Config.SCREENSHOT_QUALITY
+        val q = (if (quality in 10..95) quality else Config.SCREENSHOT_QUALITY).coerceAtMost(80)
         val format = formatArg.lowercase().ifBlank { "webp" }
         val compressFormat = when (format) {
             "jpeg", "jpg" -> Bitmap.CompressFormat.JPEG
@@ -1354,16 +1385,35 @@ class HarkAccessibilityService : AccessibilityService() {
             "png" -> "png"
             else -> "webp"
         }
-        val out = ByteArrayOutputStream()
-        scaled.compress(compressFormat, q, out)
-        val bytes = out.toByteArray()
+        // Jawab ka aakar bandha rakho: tasveer bhari nikle to quality,
+        // phir chaudi ghata kar dobara banao — taaki base64 jawab relay
+        // se poora pahunche, beech me na kate.
+        var finalBitmap = scaled
+        var bytes = encodeBytes(finalBitmap, compressFormat, q)
+        if (outName != "png") {
+            for (lowerQ in listOf(45, 35, 25)) {
+                if (bytes.size <= Config.SCREENSHOT_MAX_BYTES) break
+                if (lowerQ < q) bytes = encodeBytes(finalBitmap, compressFormat, lowerQ)
+            }
+            for (smallerWidth in listOf(640, 512)) {
+                if (bytes.size <= Config.SCREENSHOT_MAX_BYTES) break
+                if (finalBitmap.width > smallerWidth) {
+                    val smallerHeight = (finalBitmap.height.toLong() * smallerWidth /
+                        finalBitmap.width).toInt().coerceAtLeast(1)
+                    finalBitmap = Bitmap.createScaledBitmap(
+                        finalBitmap, smallerWidth, smallerHeight, true
+                    )
+                    bytes = encodeBytes(finalBitmap, compressFormat, 40)
+                }
+            }
+        }
         val metrics = resources.displayMetrics
-        val scaleX = metrics.widthPixels.toDouble() / scaled.width.toDouble()
-        val scaleY = metrics.heightPixels.toDouble() / scaled.height.toDouble()
+        val scaleX = metrics.widthPixels.toDouble() / finalBitmap.width.toDouble()
+        val scaleY = metrics.heightPixels.toDouble() / finalBitmap.height.toDouble()
         return JSONObject()
             .put("format", outName)
-            .put("width", scaled.width)
-            .put("height", scaled.height)
+            .put("width", finalBitmap.width)
+            .put("height", finalBitmap.height)
             .put("screen_width", metrics.widthPixels)
             .put("screen_height", metrics.heightPixels)
             .put("scale_x", scaleX)
@@ -1371,12 +1421,18 @@ class HarkAccessibilityService : AccessibilityService() {
             .put(
                 "coordinate_space",
                 JSONObject()
-                    .put("image", JSONArray().put(scaled.width).put(scaled.height))
+                    .put("image", JSONArray().put(finalBitmap.width).put(finalBitmap.height))
                     .put("screen", JSONArray().put(metrics.widthPixels).put(metrics.heightPixels))
                     .put("scale", JSONArray().put(scaleX).put(scaleY))
                     .put("tap", "tap_x = image_x * scale_x, tap_y = image_y * scale_y")
             )
             .put("bytes", bytes.size)
             .put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP))
+    }
+
+    private fun encodeBytes(bitmap: Bitmap, format: Bitmap.CompressFormat, quality: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        bitmap.compress(format, quality, out)
+        return out.toByteArray()
     }
 }

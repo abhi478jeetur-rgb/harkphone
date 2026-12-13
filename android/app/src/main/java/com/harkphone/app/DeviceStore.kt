@@ -24,6 +24,9 @@ object DeviceStore {
     private const val KEY_NAME = "name"
     private const val KEY_PAIRED = "paired"
     private const val KEY_PAUSED = "paused"
+    private const val KEY_FLOATING = "floating_enabled"
+    private const val KEY_FLOATING_X = "floating_x"
+    private const val KEY_FLOATING_Y = "floating_y"
 
     private val random = SecureRandom()
 
@@ -105,6 +108,28 @@ object DeviceStore {
 
     fun setPaused(context: Context, paused: Boolean) {
         prefs(context).edit().putBoolean(KEY_PAUSED, paused).apply()
+        // Floating button ka rang turant taaza ho.
+        HarkAccessibilityService.instance?.refreshOverlayState()
+    }
+
+    /** Floating button dikhe ya nahi. Default ON (Accessibility chalu ho tab). */
+    fun isFloatingEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_FLOATING, true)
+
+    fun setFloatingEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_FLOATING, enabled).apply()
+        HarkAccessibilityService.instance?.refreshOverlayState()
+    }
+
+    /** Floating button ki yaad rakhi jagah; kabhi rakhi na ho to null. */
+    fun floatingPosition(context: Context): Pair<Int, Int>? {
+        val p = prefs(context)
+        if (!p.contains(KEY_FLOATING_X) || !p.contains(KEY_FLOATING_Y)) return null
+        return p.getInt(KEY_FLOATING_X, 0) to p.getInt(KEY_FLOATING_Y, 0)
+    }
+
+    fun setFloatingPosition(context: Context, x: Int, y: Int) {
+        prefs(context).edit().putInt(KEY_FLOATING_X, x).putInt(KEY_FLOATING_Y, y).apply()
     }
 
     private fun newSecret(): String {
