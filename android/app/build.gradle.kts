@@ -1,0 +1,75 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+// Signing: CI me GitHub secrets se keystore aata hai (workflow dekho).
+// KEYSTORE_PATH set ho to release usi se sign hoga; na ho to debug key se
+// sign hoga taaki APK phir bhi install ho sake (sirf parakh ke liye).
+val keystorePath: String? = System.getenv("KEYSTORE_PATH")
+val hasReleaseKeystore = !keystorePath.isNullOrBlank()
+
+android {
+    namespace = "com.harkphone.app"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "com.harkphone.app"
+        minSdk = 29 // Android 10
+        targetSdk = 34
+        versionCode = 1
+        versionName = "1.0.0"
+    }
+
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = file(keystorePath!!)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            isShrinkResources = false
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+        debug {
+            isMinifyEnabled = false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+    packaging {
+        resources {
+            excludes += setOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/INDEX.LIST"
+            )
+        }
+    }
+}
+
+dependencies {
+    // Bas itna hi: AndroidX core + OkHttp (WebSocket). Koi tracker/analytics nahi.
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+}
