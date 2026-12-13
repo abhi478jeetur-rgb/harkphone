@@ -109,6 +109,15 @@ function cleanBattery(v) {
   return typeof v === "number" && v >= 0 && v <= 100 ? Math.round(v) : null;
 }
 
+// Device kind: phone (default, purane app) ya desktop (HarkDesktop).
+function cleanKind(v) {
+  return v === "desktop" ? "desktop" : "phone";
+}
+
+function cleanOs(v) {
+  return typeof v === "string" && v.trim() ? v.trim().slice(0, 80) : null;
+}
+
 function cleanAndroid(v) {
   if (typeof v === "string" && v.trim()) return v.trim().slice(0, 50);
   if (typeof v === "number") return String(v);
@@ -612,8 +621,11 @@ export class PhoneHub {
       const android = cleanAndroid(msg.android);
       if (battery !== null) existing.battery = battery;
       if (android !== null) existing.android = android;
+      existing.kind = cleanKind(msg.kind);
+      const os = cleanOs(msg.os);
+      if (os !== null) existing.os = os;
       await this.state.storage.put(deviceKey(msg.device_id), existing);
-      this.markAuthed(ws, msg.device_id, name, battery, android);
+      this.markAuthed(ws, msg.device_id, name, battery, android, existing.kind, existing.os);
       this.trySend(ws, {
         type: "paired",
         already_paired: true,
@@ -651,6 +663,8 @@ export class PhoneHub {
       expires_at: expiresAt,
       battery: cleanBattery(msg.battery),
       android: cleanAndroid(msg.android),
+      kind: cleanKind(msg.kind),
+      os: cleanOs(msg.os),
     });
     this.trySend(ws, {
       type: "pair_pending",
@@ -687,9 +701,12 @@ export class PhoneHub {
     record.last_seen = new Date().toISOString();
     if (battery !== null) record.battery = battery;
     if (android !== null) record.android = android;
+    record.kind = cleanKind(msg.kind);
+    const os = cleanOs(msg.os);
+    if (os !== null) record.os = os;
     await this.state.storage.put(deviceKey(msg.device_id), record);
 
-    this.markAuthed(ws, msg.device_id, name, battery, android);
+    this.markAuthed(ws, msg.device_id, name, battery, android, record.kind, record.os);
     this.trySend(ws, {
       type: "hello_ok",
       device_id: msg.device_id,
@@ -698,7 +715,7 @@ export class PhoneHub {
     });
   }
 
-  markAuthed(ws, deviceId, name, battery, android) {
+  markAuthed(ws, deviceId, name, battery, android, kind, os) {
     this.closeOtherSocketsFor(deviceId, ws);
     this.setAttachment(ws, {
       state: "authed",
@@ -706,6 +723,8 @@ export class PhoneHub {
       name,
       battery: battery ?? null,
       android: android ?? null,
+      kind: kind ?? "phone",
+      os: os ?? null,
       connected_at: Date.now(),
       last_seen: Date.now(),
     });
@@ -734,6 +753,7 @@ export class PhoneHub {
         pending.push({
           device_id: att.device_id,
           name: att.name,
+          kind: att.kind ?? "phone",
           expires_at: new Date(att.expires_at).toISOString(),
         });
       }
@@ -747,6 +767,8 @@ export class PhoneHub {
           online: Boolean(att),
           battery: att?.battery ?? d.battery ?? null,
           android: att?.android ?? d.android ?? null,
+          kind: att?.kind ?? d.kind ?? "phone",
+          os: att?.os ?? d.os ?? null,
           paired_at: d.paired_at,
           last_seen: att
             ? new Date(att.last_seen || att.connected_at).toISOString()
@@ -779,9 +801,11 @@ export class PhoneHub {
         last_seen: new Date().toISOString(),
         battery: att.battery ?? null,
         android: att.android ?? null,
+        kind: att.kind ?? "phone",
+        os: att.os ?? null,
       };
       await this.state.storage.put(deviceKey(att.device_id), record);
-      this.markAuthed(ws, att.device_id, att.name, att.battery, att.android);
+      this.markAuthed(ws, att.device_id, att.name, att.battery, att.android, record.kind, record.os);
       this.trySend(ws, {
         type: "paired",
         device_id: att.device_id,
