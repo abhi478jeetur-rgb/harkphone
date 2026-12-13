@@ -20,8 +20,8 @@ android {
         // versionName GitHub release tag se milta-julta rakho (tag v0.2.0
         // = versionName 0.2.0) — app ka update button isi tulna se
         // tay karta hai ki naya version hai ya nahi.
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
     }
 
     signingConfigs {
